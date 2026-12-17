@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HOLO-MUSEUM 3D — Head-Tracked Holographic Gallery</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D Grand Hall Off-Axis Hologram Canvas -->
+      <div id="stage-container"></div>
+
+      <!-- Loading Spinner Toast for CDN GLB Streaming -->
+      <div id="loader-pill" class="loader-pill hidden">
+        <span class="spinner"></span>
+        <span id="loader-text">Streaming high-res 3D exhibit...</span>
+      </div>
+
+      <!-- Hand Swipe Exhibit Switch Toast -->
+      <div id="swipe-toast" class="swipe-toast hidden">👉 NEXT EXHIBIT</div>
+
+      <!-- Top Museum Gallery Bar -->
+      <header class="top-bar">
+        <div class="brand">
+          <span class="brand-badge">HOLO-MUSEUM 3D</span>
+          <span class="brand-sub">Grand Hall Parallax &amp; Hand Control</span>
+        </div>
+
+        <div class="top-controls">
+          <button id="btn-webcam" class="pill-btn primary">📷 Enable Head &amp; Hand Tracking</button>
+          <button id="btn-recenter" class="pill-btn hidden" title="Recenter neutral head position">🎯 Recenter</button>
+          <div class="mode-pills" id="view-mode-toggle">
+            <button data-view="hologram" class="mini-pill active" title="True off-axis window parallax">🪟 Hologram Window</button>
+            <button data-view="orbit" class="mini-pill" title="Wide camera orbit around exhibit">🌐 Orbit Look</button>
+          </div>
+          <label class="toggle-chip" title="Toggle hand swipe-to-switch, pinch-to-rotate, and two-hand zoom">
+            <input id="chk-hands" type="checkbox" checked />
+            <span>🖐️ Hand Gestures</span>
+          </label>
+          <label class="toggle-chip" title="Slow museum turntable rotation">
+            <input id="chk-autorotate" type="checkbox" checked />
+            <span>🔄 Turntable</span>
+          </label>
+        </div>
+      </header>
+
+      <!-- Floating Left Museum Curatorial Plaque -->
+      <aside class="plaque-card">
+        <div id="plaque-era" class="plaque-era">ANIMATED MINIATURE DIORAMA</div>
+        <h1 id="plaque-title" class="plaque-title">LITTLEST TOKYO</h1>
+        <div id="plaque-tagline" class="plaque-tagline">Moving Tram, Spinning Windmill &amp; Stacked Backstreets</div>
+        <p id="plaque-desc" class="plaque-desc"></p>
+        <div id="plaque-credit" class="plaque-credit"></div>
+
+        <!-- Depth Slider & Gesture Legend -->
+        <div class="plaque-sliders">
+          <div class="slider-row">
+            <span>Parallax Depth</span>
+            <input id="depth-slider" type="range" min="40" max="220" value="125" />
+            <span id="depth-val">1.25×</span>
+          </div>
+        </div>
+
+        <div class="gesture-tips">
+          <span><strong>👀 Head:</strong> Lean left/right/closer to peek around</span>
+          <span><strong>👋 Swipe Left/Right:</strong> Swap exhibit • <strong>👌 Pinch:</strong> Spin • <strong>👌👌 2-Hand:</strong> Zoom</span>
+        </div>
+      </aside>
+
+      <!-- Bottom-Center Exhibit Selector Dock (populated dynamically) -->
+      <nav class="exhibit-dock" id="exhibit-dock"></nav>
+
+      <!-- Bottom-Right Live Face + Hand Tracker PiP -->
+      <div id="pip-panel" class="pip-panel">
+        <div class="pip-header">
+          <span id="pip-dot" class="status-dot"></span>
+          <span>HEAD &amp; HAND SENSOR</span>
+          <span id="gesture-badge" class="gesture-badge">MOUSE PREVIEW</span>
+        </div>
+        <div class="pip-video-wrap">
+          <video id="webcam-video" autoplay playsinline muted></video>
+          <canvas id="overlay-canvas" width="280" height="210"></canvas>
+          <div id="pip-placeholder" class="pip-placeholder">
+            <span>Move mouse for 3D parallax<br />or enable webcam above</span>
+          </div>
+        </div>
+        <div id="pip-status" class="pip-status">Ready — move mouse or enable webcam</div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
