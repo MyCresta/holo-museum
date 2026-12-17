@@ -5,10 +5,12 @@ import {
   type NormalizedLandmark,
 } from '@mediapipe/tasks-vision';
 import { type HandGestureDelta, type HeadPose, type HoloTrackerState } from './types';
+import { PlayerLock, inFrame } from './playerLock';
 
 export class HoloTracker {
   private faceLandmarker: FaceLandmarker | null = null;
   private handLandmarker: HandLandmarker | null = null;
+  private readonly face = new PlayerLock();
   private videoEl: HTMLVideoElement | null = null;
   private stream: MediaStream | null = null;
   private loading = false;
@@ -111,10 +113,10 @@ export class HoloTracker {
           delegate,
         },
         runningMode: 'VIDEO',
-        numFaces: 1,
-        minFaceDetectionConfidence: 0.32,
-        minFacePresenceConfidence: 0.32,
-        minTrackingConfidence: 0.30,
+        numFaces: 2,
+        minFaceDetectionConfidence: 0.35,
+        minFacePresenceConfidence: 0.45,
+        minTrackingConfidence: 0.45,
       });
     };
     const isFirefox = /firefox/i.test(navigator.userAgent);
@@ -152,9 +154,9 @@ export class HoloTracker {
         },
         runningMode: 'VIDEO',
         numHands: 2,
-        minHandDetectionConfidence: 0.30,
-        minHandPresenceConfidence: 0.30,
-        minTrackingConfidence: 0.28,
+        minHandDetectionConfidence: 0.35,
+        minHandPresenceConfidence: 0.45,
+        minTrackingConfidence: 0.45,
       });
     };
     const isFirefox = /firefox/i.test(navigator.userAgent);
@@ -186,9 +188,9 @@ export class HoloTracker {
 
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 640 },
-          height: { ideal: 360 },
-          frameRate: { ideal: 60 },
+          width: { ideal: 960 },
+          height: { ideal: 540 },
+          frameRate: { ideal: 30 },
           facingMode: 'user',
         },
         audio: false,
@@ -199,6 +201,9 @@ export class HoloTracker {
       videoEl.playsInline = true;
       videoEl.muted = true;
       await videoEl.play();
+
+      // Keep the preview and normalized overlay in the same camera coordinates.
+      videoEl.parentElement!.style.aspectRatio = `${videoEl.videoWidth} / ${videoEl.videoHeight}`;
       this.startVideoFramePump(videoEl);
       this.state.cameraActive = true;
 
@@ -211,6 +216,7 @@ export class HoloTracker {
       this.state.statusText = 'Head tracking live! Move your head to look around the 3D exhibit!';
       return true;
     } catch (err) {
+      this.stopWebcam();
       const msg = err instanceof Error ? err.message : String(err);
       this.state.error = msg;
       this.state.statusText = `Camera unavailable: ${msg}`;
@@ -222,7 +228,10 @@ export class HoloTracker {
 
   private startVideoFramePump(videoEl: HTMLVideoElement): void {
     this.stopVideoFramePump();
-    this.hasNewVideoFrame = true;
+    this.face.reset();
+    this.lastVideoTime = -1;
+    this.lastInferMs = 0;
+    this.hasNewVideoFrame = false;
     const vAny = videoEl as HTMLVideoElement & {
       requestVideoFrameCallback?: (cb: () => void) => number;
     };
@@ -264,6 +273,7 @@ export class HoloTracker {
     this.state.cameraActive = false;
     this.smoothHead.detected = false;
     this.state.facePreview = null;
+    this.processHands([]);
     this.state.hand = this.emptyHandDelta();
     this.state.statusText = 'Webcam off — move mouse for parallax preview';
   }
@@ -292,15 +302,22 @@ export class HoloTracker {
       return this.state;
     }
 
+    if (nowMs - this.lastInferMs > 250) {
+      this.smoothHead.detected = false;
+      this.state.facePreview = null;
+      this.processHands([]);
+    }
     const vTime = this.videoEl.currentTime;
     const usesVfc = this.vfcHandle !== null;
     const shouldInfer = usesVfc
-      ? this.hasNewVideoFrame || nowMs - this.lastInferMs >= 45
-      : vTime !== this.lastVideoTime || nowMs - this.lastInferMs >= 33;
+      ? this.hasNewVideoFrame
+      : vTime !== this.lastVideoTime;
 
     if (shouldInfer) {
       this.hasNewVideoFrame = false;
       this.lastVideoTime = vTime;
+      // Filters and velocities run on camera time, independent of display refresh.
+      const frameDt = Math.min(0.15, (nowMs - this.lastInferMs) / 1000);
       this.lastInferMs = nowMs;
       const ts = Math.max(this.lastTs + 1, Math.floor(nowMs));
       this.lastTs = ts;
@@ -323,8 +340,9 @@ export class HoloTracker {
               this.slowFaceGpuFrames = 0;
             }
           }
-          if (faceRes.faceLandmarks && faceRes.faceLandmarks.length > 0) {
-            this.processFace(faceRes.faceLandmarks[0], dt);
+          const face = this.face.select(faceRes.faceLandmarks, nowMs);
+          if (face) {
+            this.processFace(face, frameDt);
           } else {
             this.smoothHead.detected = false;
             this.state.facePreview = null;
@@ -360,7 +378,7 @@ export class HoloTracker {
               this.slowHandGpuFrames = 0;
             }
           }
-          this.processHands(handRes.landmarks ?? []);
+          this.processHands(handRes.landmarks.filter((hand) => inFrame(hand[0]) && inFrame(hand[9])));
         } catch (err) {
           this.handErrors += 1;
           console.warn('HandLandmarker error:', err);
@@ -384,7 +402,8 @@ export class HoloTracker {
 
     const mx = 1 - bridge.x;
     const my = bridge.y;
-    const eyeDist = Math.hypot(eyeB.x - eyeA.x, eyeB.y - eyeA.y);
+    const aspect = this.videoEl!.videoWidth / this.videoEl!.videoHeight;
+    const eyeDist = Math.hypot(eyeB.x - eyeA.x, (eyeB.y - eyeA.y) / aspect);
 
     if (!Number.isFinite(mx) || !Number.isFinite(my) || !Number.isFinite(eyeDist) || eyeDist < 0.012) {
       return;
@@ -438,13 +457,14 @@ export class HoloTracker {
       return;
     }
 
+    const aspect = this.videoEl!.videoWidth / this.videoEl!.videoHeight;
     const parsed = hands.map((lms) => {
       const wrist = lms[0];
       const thumbTip = lms[4];
       const indexTip = lms[8];
       const middleMcp = lms[9];
-      const palmSize = Math.max(0.04, Math.hypot(middleMcp.x - wrist.x, middleMcp.y - wrist.y));
-      const pinchDist = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y);
+      const palmSize = Math.max(0.04, Math.hypot((middleMcp.x - wrist.x) * aspect, middleMcp.y - wrist.y));
+      const pinchDist = Math.hypot((thumbTip.x - indexTip.x) * aspect, thumbTip.y - indexTip.y);
       const pinching = pinchDist / palmSize < 0.42;
 
       const pinchCenter = {
@@ -503,6 +523,12 @@ export class HoloTracker {
     this.prevPinchPos = null;
 
     // 3. OPEN-PALM SWIPE LEFT/RIGHT -> Swap to Next / Previous Museum Exhibit!
+    // Detection order can swap between frames. Never interpret two open
+    // hands exchanging places in the result array as a swipe.
+    if (parsed.length !== 1) {
+      this.palmHistory = [];
+      return;
+    }
     const now = performance.now();
     const palmX = parsed[0].palmCenter.x;
     this.palmHistory.push({ x: palmX, t: now });
