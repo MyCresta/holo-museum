@@ -313,11 +313,14 @@ export class HoloTracker {
           const faceMs = performance.now() - t0;
           this.faceErrors = 0;
           if (this.faceDelegate === 'GPU') {
-            if (faceMs > 48) {
+            if (faceMs > 140) {
               this.slowFaceGpuFrames += 1;
-              if (this.slowFaceGpuFrames >= 10) void this.loadFaceModel(true);
+              if (this.slowFaceGpuFrames >= 25) {
+                this.slowFaceGpuFrames = 0;
+                void this.loadFaceModel(true);
+              }
             } else {
-              this.slowFaceGpuFrames = Math.max(0, this.slowFaceGpuFrames - 1);
+              this.slowFaceGpuFrames = 0;
             }
           }
           if (faceRes.faceLandmarks && faceRes.faceLandmarks.length > 0) {
@@ -347,11 +350,14 @@ export class HoloTracker {
           const handMs = performance.now() - t0;
           this.handErrors = 0;
           if (this.handDelegate === 'GPU') {
-            if (handMs > 48) {
+            if (handMs > 140) {
               this.slowHandGpuFrames += 1;
-              if (this.slowHandGpuFrames >= 10) void this.loadHandModel(true);
+              if (this.slowHandGpuFrames >= 25) {
+                this.slowHandGpuFrames = 0;
+                void this.loadHandModel(true);
+              }
             } else {
-              this.slowHandGpuFrames = Math.max(0, this.slowHandGpuFrames - 1);
+              this.slowHandGpuFrames = 0;
             }
           }
           this.processHands(handRes.landmarks ?? []);
