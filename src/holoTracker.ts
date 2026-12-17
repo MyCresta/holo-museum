@@ -13,6 +13,11 @@ export class HoloTracker {
   private stream: MediaStream | null = null;
   private loading = false;
   private lastVideoTime = -1;
+  private lastInferMs = 0;
+  private hasNewVideoFrame = false;
+  private vfcHandle: number | null = null;
+  private slowFaceGpuFrames = 0;
+  private slowHandGpuFrames = 0;
   private lastTs = 0;
   private handFrameSkip = 0;
   private faceErrors = 0;
@@ -112,7 +117,8 @@ export class HoloTracker {
         minTrackingConfidence: 0.30,
       });
     };
-    if (forceCpu) {
+    const isFirefox = /firefox/i.test(navigator.userAgent);
+    if (forceCpu || isFirefox) {
       this.faceLandmarker = await build('CPU');
     } else {
       try {
@@ -122,6 +128,7 @@ export class HoloTracker {
       }
     }
     this.faceErrors = 0;
+    this.slowFaceGpuFrames = 0;
     this.state.faceReady = true;
   }
 
@@ -150,7 +157,8 @@ export class HoloTracker {
         minTrackingConfidence: 0.28,
       });
     };
-    if (forceCpu) {
+    const isFirefox = /firefox/i.test(navigator.userAgent);
+    if (forceCpu || isFirefox) {
       this.handLandmarker = await build('CPU');
     } else {
       try {
@@ -160,6 +168,7 @@ export class HoloTracker {
       }
     }
     this.handErrors = 0;
+    this.slowHandGpuFrames = 0;
     this.state.handReady = true;
   }
 
@@ -177,8 +186,9 @@ export class HoloTracker {
 
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: 640 },
+          height: { ideal: 360 },
+          frameRate: { ideal: 60 },
           facingMode: 'user',
         },
         audio: false,
@@ -189,6 +199,7 @@ export class HoloTracker {
       videoEl.playsInline = true;
       videoEl.muted = true;
       await videoEl.play();
+      this.startVideoFramePump(videoEl);
       this.state.cameraActive = true;
 
       await this.loadFaceModel();
@@ -209,7 +220,42 @@ export class HoloTracker {
     }
   }
 
+  private startVideoFramePump(videoEl: HTMLVideoElement): void {
+    this.stopVideoFramePump();
+    this.hasNewVideoFrame = true;
+    const vAny = videoEl as HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: () => void) => number;
+    };
+    if (typeof vAny.requestVideoFrameCallback === 'function') {
+      const onFrame = () => {
+        this.hasNewVideoFrame = true;
+        if (this.videoEl === videoEl && this.stream) {
+          this.vfcHandle = vAny.requestVideoFrameCallback!(onFrame);
+        }
+      };
+      this.vfcHandle = vAny.requestVideoFrameCallback(onFrame);
+    }
+  }
+
+  private stopVideoFramePump(): void {
+    if (this.vfcHandle !== null && this.videoEl) {
+      const vAny = this.videoEl as HTMLVideoElement & {
+        cancelVideoFrameCallback?: (handle: number) => void;
+      };
+      if (typeof vAny.cancelVideoFrameCallback === 'function') {
+        try {
+          vAny.cancelVideoFrameCallback(this.vfcHandle);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    this.vfcHandle = null;
+    this.hasNewVideoFrame = false;
+  }
+
   public stopWebcam(): void {
+    this.stopVideoFramePump();
     if (this.stream) {
       for (const t of this.stream.getTracks()) t.stop();
       this.stream = null;
@@ -247,16 +293,33 @@ export class HoloTracker {
     }
 
     const vTime = this.videoEl.currentTime;
-    if (vTime !== this.lastVideoTime) {
+    const usesVfc = this.vfcHandle !== null;
+    const shouldInfer = usesVfc
+      ? this.hasNewVideoFrame || nowMs - this.lastInferMs >= 45
+      : vTime !== this.lastVideoTime || nowMs - this.lastInferMs >= 33;
+
+    if (shouldInfer) {
+      this.hasNewVideoFrame = false;
       this.lastVideoTime = vTime;
+      this.lastInferMs = nowMs;
       const ts = Math.max(this.lastTs + 1, Math.floor(nowMs));
       this.lastTs = ts;
 
       // 1. Face Head Tracking (every video frame)
       if (this.faceLandmarker) {
         try {
+          const t0 = performance.now();
           const faceRes = this.faceLandmarker.detectForVideo(this.videoEl, ts);
+          const faceMs = performance.now() - t0;
           this.faceErrors = 0;
+          if (this.faceDelegate === 'GPU') {
+            if (faceMs > 48) {
+              this.slowFaceGpuFrames += 1;
+              if (this.slowFaceGpuFrames >= 10) void this.loadFaceModel(true);
+            } else {
+              this.slowFaceGpuFrames = Math.max(0, this.slowFaceGpuFrames - 1);
+            }
+          }
           if (faceRes.faceLandmarks && faceRes.faceLandmarks.length > 0) {
             this.processFace(faceRes.faceLandmarks[0], dt);
           } else {
@@ -279,8 +342,18 @@ export class HoloTracker {
         try {
           const handTs = ts + 1;
           this.lastTs = handTs;
+          const t0 = performance.now();
           const handRes = this.handLandmarker.detectForVideo(this.videoEl, handTs);
+          const handMs = performance.now() - t0;
           this.handErrors = 0;
+          if (this.handDelegate === 'GPU') {
+            if (handMs > 48) {
+              this.slowHandGpuFrames += 1;
+              if (this.slowHandGpuFrames >= 10) void this.loadHandModel(true);
+            } else {
+              this.slowHandGpuFrames = Math.max(0, this.slowHandGpuFrames - 1);
+            }
+          }
           this.processHands(handRes.landmarks ?? []);
         } catch (err) {
           this.handErrors += 1;
