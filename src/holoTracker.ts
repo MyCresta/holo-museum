@@ -107,9 +107,9 @@ export class HoloTracker {
         },
         runningMode: 'VIDEO',
         numFaces: 1,
-        minFaceDetectionConfidence: 0.45,
-        minFacePresenceConfidence: 0.45,
-        minTrackingConfidence: 0.45,
+        minFaceDetectionConfidence: 0.32,
+        minFacePresenceConfidence: 0.32,
+        minTrackingConfidence: 0.30,
       });
     };
     if (forceCpu) {
@@ -145,9 +145,9 @@ export class HoloTracker {
         },
         runningMode: 'VIDEO',
         numHands: 2,
-        minHandDetectionConfidence: 0.5,
-        minHandPresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5,
+        minHandDetectionConfidence: 0.30,
+        minHandPresenceConfidence: 0.30,
+        minTrackingConfidence: 0.28,
       });
     };
     if (forceCpu) {
@@ -177,8 +177,8 @@ export class HoloTracker {
 
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
           facingMode: 'user',
         },
         audio: false,
