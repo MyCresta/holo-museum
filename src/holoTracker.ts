@@ -380,14 +380,14 @@ export class HoloTracker {
     const my = bridge.y;
     const eyeDist = Math.hypot(eyeB.x - eyeA.x, eyeB.y - eyeA.y);
 
-    if (!Number.isFinite(mx) || !Number.isFinite(my) || !Number.isFinite(eyeDist) || eyeDist < 0.02) {
+    if (!Number.isFinite(mx) || !Number.isFinite(my) || !Number.isFinite(eyeDist) || eyeDist < 0.012) {
       return;
     }
 
     if (!this.headCal.initialized) {
-      this.headCal.cx = clamp(mx, 0.3, 0.7);
-      this.headCal.cy = clamp(my, 0.25, 0.75);
-      this.headCal.eyeDist = clamp(eyeDist, 0.06, 0.35);
+      this.headCal.cx = clamp(mx, 0.25, 0.75);
+      this.headCal.cy = clamp(my, 0.22, 0.78);
+      this.headCal.eyeDist = clamp(eyeDist, 0.025, 0.35);
       this.headCal.initialized = true;
     }
 
